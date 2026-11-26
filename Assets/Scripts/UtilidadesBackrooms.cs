@@ -110,6 +110,15 @@ public static class UtilidadesBackrooms
 
     public static Material CrearMaterial(string nombre, Color color, Texture2D textura = null, bool emisivo = false)
     {
+        // Si la herramienta de editor ya creo el asset, se usa siempre ese,
+        // aunque hubiera un material provisional en la cache.
+        Material recurso = Resources.Load<Material>("Backrooms/Materials/" + nombre);
+        if (recurso != null)
+        {
+            materiales[nombre] = recurso;
+            return recurso;
+        }
+
         if (materiales.TryGetValue(nombre, out Material yaCreado)) return yaCreado;
 
         Shader shader = Shader.Find("Universal Render Pipeline/Lit");

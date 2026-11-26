@@ -80,12 +80,46 @@ public class BackroomsGame : MonoBehaviour
         Audio = gameObject.AddComponent<AudioAmbiente>();
         Audio.Iniciar(this, Jugador);
 
-        Generador = gameObject.AddComponent<GeneradorNivel>();
-        Generador.Generar(this);
+        Generador = FindAnyObjectByType<GeneradorNivel>();
+        GameObject vistaPrevia = GameObject.Find("__NivelEditado");
+        bool usarVistaPrevia = false;
+
+        if (vistaPrevia != null && Generador != null)
+        {
+            // El nivel fue generado y guardado desde el menu Herramientas:
+            // se respeta tal cual lo haya modelado el usuario.
+            Generador.ReconstruirDesdeSerializacion();
+            usarVistaPrevia = Generador.Celdas.Count > 0;
+            if (!usarVistaPrevia)
+                Generador.Generar(this);
+        }
+        else
+        {
+            // Vista previa incompleta (sin datos de rejilla): se oculta para
+            // no dejar dos niveles superpuestos y se genera uno nuevo.
+            if (vistaPrevia != null) vistaPrevia.SetActive(false);
+            if (Generador == null) Generador = gameObject.AddComponent<GeneradorNivel>();
+            Generador.Generar(this);
+        }
 
         ColocarJugador();
-        ColocarObjetos();
-        if (crearEnemigo) CrearEnemigo();
+
+        if (usarVistaPrevia)
+        {
+            // Las cintas, fusibles, puerta y monstruo ya estan en la escena.
+            // Solo despertamos la entidad si el usuario no la ha desactivado.
+            Enemigo = FindAnyObjectByType<EnemigoBackrooms>();
+            if (Enemigo != null)
+            {
+                if (crearEnemigo) Enemigo.Iniciar(this, Jugador.transform);
+                else Enemigo.gameObject.SetActive(false);
+            }
+        }
+        else
+        {
+            ColocarObjetos();
+            if (crearEnemigo) CrearEnemigo();
+        }
 
         HUDBackrooms hud = gameObject.AddComponent<HUDBackrooms>();
         hud.Iniciar(this);
@@ -170,7 +204,7 @@ public class BackroomsGame : MonoBehaviour
         Jugador.linterna = luz;
     }
 
-    private void PrepararEntorno()
+    public void PrepararEntorno()
     {
         if (limpiarEscenaBase)
         {
@@ -215,7 +249,16 @@ public class BackroomsGame : MonoBehaviour
         volumen.isGlobal = true;
         volumen.priority = 10f;
 
+        VolumeProfile perfil = Resources.Load<VolumeProfile>("Backrooms/PerfilBackrooms");
+        if (perfil == null) perfil = CrearPerfilBackrooms();
+        volumen.profile = perfil;
+    }
+
+    /// <summary>Perfil URP guardable como asset por la herramienta de editor.</summary>
+    public static VolumeProfile CrearPerfilBackrooms()
+    {
         VolumeProfile perfil = ScriptableObject.CreateInstance<VolumeProfile>();
+        perfil.name = "PerfilBackrooms";
 
         FilmGrain grano = perfil.Add<FilmGrain>(true);
         grano.type.Override(FilmGrainLookup.Medium1);
@@ -243,7 +286,7 @@ public class BackroomsGame : MonoBehaviour
         Tonemapping tono = perfil.Add<Tonemapping>(true);
         tono.mode.Override(TonemappingMode.ACES);
 
-        volumen.profile = perfil;
+        return perfil;
     }
 
     private void ColocarJugador()
@@ -268,18 +311,22 @@ public class BackroomsGame : MonoBehaviour
         controlador.enabled = true;
     }
 
-    private void ColocarObjetos()
+    public void ColocarObjetos(Transform raiz = null)
     {
-        foreach (Vector3 punto in Generador.PuntosCinta)
-            CrearObjeto(punto, ObjetoRecogible.TipoItem.Cinta);
-        foreach (Vector3 punto in Generador.PuntosFusible)
-            CrearObjeto(punto, ObjetoRecogible.TipoItem.Fusible);
+        GeneradorNivel gen = Generador != null ? Generador : FindAnyObjectByType<GeneradorNivel>();
+        if (gen == null) return;
+
+        foreach (Vector3 punto in gen.PuntosCinta)
+            CrearObjeto(punto, ObjetoRecogible.TipoItem.Cinta, raiz);
+        foreach (Vector3 punto in gen.PuntosFusible)
+            CrearObjeto(punto, ObjetoRecogible.TipoItem.Fusible, raiz);
     }
 
-    private void CrearObjeto(Vector3 punto, ObjetoRecogible.TipoItem tipo)
+    private void CrearObjeto(Vector3 punto, ObjetoRecogible.TipoItem tipo, Transform raiz)
     {
         GameObject objeto = GameObject.CreatePrimitive(PrimitiveType.Cube);
         objeto.name = tipo == ObjetoRecogible.TipoItem.Cinta ? "CintaVHS" : "Fusible";
+        if (raiz != null) objeto.transform.SetParent(raiz, true);
         objeto.transform.position = punto + Vector3.up * 1.45f;
         objeto.transform.localScale = tipo == ObjetoRecogible.TipoItem.Cinta
             ? new Vector3(0.44f, 0.27f, 0.3f)
@@ -290,15 +337,19 @@ public class BackroomsGame : MonoBehaviour
         objeto.AddComponent<ObjetoRecogible>().Configurar(tipo);
     }
 
-    private void CrearEnemigo()
+    public void CrearEnemigo(Transform raiz = null)
     {
-        Vector3 spawn = Generador.Celdas[Generador.Salida].Centro + Vector3.up * 1.05f;
+        GeneradorNivel gen = Generador != null ? Generador : FindAnyObjectByType<GeneradorNivel>();
+        if (gen == null || !gen.Celdas.ContainsKey(gen.Salida)) return;
+
+        Vector3 spawn = gen.Celdas[gen.Salida].Centro + Vector3.up * 1.05f;
 
         GameObject sombra = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         sombra.name = "LaSombra";
+        if (raiz != null) sombra.transform.SetParent(raiz, true);
         sombra.transform.position = spawn;
         sombra.GetComponent<Renderer>().sharedMaterial = UtilidadesBackrooms.MatMonstruo;
-        Destroy(sombra.GetComponent<CapsuleCollider>());
+        QuitarColisionador(sombra.GetComponent<CapsuleCollider>());
 
         CharacterController controlador = sombra.AddComponent<CharacterController>();
         controlador.height = 2f;
@@ -313,11 +364,24 @@ public class BackroomsGame : MonoBehaviour
             ojo.transform.localPosition = new Vector3(i == 0 ? -0.16f : 0.16f, 0.45f, 0.42f);
             ojo.transform.localScale = Vector3.one * 0.09f;
             ojo.GetComponent<Renderer>().sharedMaterial = UtilidadesBackrooms.MatOjos;
-            Destroy(ojo.GetComponent<SphereCollider>());
+            QuitarColisionador(ojo.GetComponent<SphereCollider>());
         }
 
         Enemigo = sombra.AddComponent<EnemigoBackrooms>();
-        Enemigo.Iniciar(this, Jugador.transform);
+        if (Application.isPlaying && Jugador != null) Enemigo.Iniciar(this, Jugador.transform);
+    }
+
+    private static void QuitarColisionador(Component colisionador)
+    {
+        if (colisionador == null) return;
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            DestroyImmediate(colisionador);
+            return;
+        }
+#endif
+        Destroy(colisionador);
     }
 
     void Update()

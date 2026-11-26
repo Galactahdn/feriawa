@@ -10,6 +10,7 @@ using System.Collections.Generic;
 /// </summary>
 public class GeneradorNivel : MonoBehaviour
 {
+    [System.Serializable]
     public class Celda
     {
         public Vector2Int coord;
@@ -30,6 +31,7 @@ public class GeneradorNivel : MonoBehaviour
     };
 
     [System.NonSerialized] public Dictionary<Vector2Int, Celda> Celdas = new Dictionary<Vector2Int, Celda>();
+    [SerializeField] private List<Celda> celdasSerializadas = new List<Celda>();
     public Vector2Int Inicio = Vector2Int.zero;
     public Vector2Int Salida;
     public Vector3 PuntoSalida;
@@ -52,6 +54,29 @@ public class GeneradorNivel : MonoBehaviour
         ConstruirGeometria();
         ColocarLuces();
         ColocarPuerta();
+    }
+
+    /// <summary>
+    /// Recupera el diccionario de celdas despues de recargar la escena guardada.
+    /// El editor serializa la lista; el diccionario se reconstruye aqui.
+    /// </summary>
+    public void ReconstruirDesdeSerializacion()
+    {
+        Celdas.Clear();
+        foreach (Celda celda in celdasSerializadas)
+        {
+            if (celda != null) Celdas[celda.coord] = celda;
+        }
+
+        if (Celdas.Count == 0) return;
+        if (!Celdas.ContainsKey(Inicio))
+        {
+            foreach (Celda celda in Celdas.Values)
+            {
+                Inicio = celda.coord;
+                break;
+            }
+        }
     }
 
     private void ConstruirMapa()
@@ -94,6 +119,10 @@ public class GeneradorNivel : MonoBehaviour
                 }
             }
         }
+
+        celdasSerializadas.Clear();
+        foreach (Celda celda in Celdas.Values)
+            celdasSerializadas.Add(celda);
     }
 
     private Dictionary<Vector2Int, int> DistanciasDesdeInicio()
