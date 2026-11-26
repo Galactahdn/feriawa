@@ -97,13 +97,45 @@ public static class BackroomsEditorTools
             SceneView.lastActiveSceneView.FrameSelected();
 
         Debug.Log("Vista previa generada en '" + NombreVistaPrevia +
-            "'. Ya puedes mover paredes, luces, cintas, fusibles, puerta y monstruo.");
+            "'. Ya puedes mover paredes, luces, cintas, fusibles, puerta y monstruo. " +
+            "Para editar niebla/post-procesado usa Herramientas > Backrooms > 4. Abrir perfil del Global Volume.");
     }
 
     [MenuItem("Herramientas/Backrooms/3. Borrar vista previa")]
     public static void BorrarVistaPreviaMenu()
     {
         BorrarVistaPrevia(true);
+    }
+
+    [MenuItem("Herramientas/Backrooms/4. Abrir perfil del Global Volume")]
+    public static void AbrirPerfilGlobalVolume()
+    {
+        PrepararRecursos();
+
+        string rutaPerfil = RaizRecursos + "/PerfilBackrooms.asset";
+        VolumeProfile perfil = AssetDatabase.LoadAssetAtPath<VolumeProfile>(rutaPerfil);
+        if (perfil == null)
+        {
+            perfil = BackroomsGame.CrearPerfilBackrooms();
+            AssetDatabase.CreateAsset(perfil, rutaPerfil);
+            AssetDatabase.SaveAssets();
+        }
+
+        GameObject objetoVolumen = GameObject.Find("Global Volume");
+        if (objetoVolumen != null)
+        {
+            Volume volumen = objetoVolumen.GetComponent<Volume>();
+            if (volumen == null) volumen = objetoVolumen.AddComponent<Volume>();
+            volumen.isGlobal = true;
+            volumen.priority = 10f;
+            volumen.profile = perfil;
+
+            EditorSceneManager.MarkSceneDirty(objetoVolumen.scene);
+            EditorSceneManager.SaveScene(objetoVolumen.scene);
+        }
+
+        Selection.activeObject = perfil;
+        Debug.Log("Perfil de post-procesado seleccionado: " + rutaPerfil);
     }
 
     private static void BorrarVistaPrevia(bool guardar)
